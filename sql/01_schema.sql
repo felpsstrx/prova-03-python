@@ -1,10 +1,6 @@
-CREATE TABLE usuarios (
-    id SERIAL PRIMARY KEY,
-    nome VARCHAR(100) NOT NULL,
-    email VARCHAR(150) NOT NULL UNIQUE,
-    senha_hash VARCHAR(255) NOT NULL,
-    criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
+DROP VIEW IF EXISTS vw_comissao_vendedor, vw_estoque_disponivel;
+DROP TABLE IF EXISTS usuario, test_drive, financiamento, item_venda, venda,
+    vendedor, cliente, veiculo, modelo, marca, filial CASCADE;
 
 CREATE TABLE filial (
     cod_filial SERIAL PRIMARY KEY,
@@ -16,7 +12,7 @@ CREATE TABLE filial (
 
 CREATE TABLE marca (
     cod_marca SERIAL PRIMARY KEY,
-    nome VARCHAR(50) NOT NULL,
+    nome VARCHAR(50) NOT NULL UNIQUE,
     pais_origem VARCHAR(50)
 );
 
@@ -37,15 +33,16 @@ CREATE TABLE veiculo (
     ano_fabricacao SMALLINT,
     ano_modelo SMALLINT,
     quilometragem INT DEFAULT 0,
-    situacao VARCHAR(10),
+    situacao VARCHAR(10) NOT NULL,
     preco_venda DECIMAL(12,2) NOT NULL,
     cod_modelo INT NOT NULL,
     cod_filial INT NOT NULL,
-    usuario_id INT NOT NULL,
     FOREIGN KEY (cod_modelo) REFERENCES modelo(cod_modelo),
     FOREIGN KEY (cod_filial) REFERENCES filial(cod_filial),
-    FOREIGN KEY (usuario_id) REFERENCES usuarios(id),
-    CHECK (situacao IN ('novo', 'seminovo'))
+    CHECK (situacao IN ('novo', 'seminovo')),
+    CHECK (quilometragem >= 0),
+    CHECK (preco_venda > 0),
+    CHECK (ano_modelo BETWEEN ano_fabricacao AND ano_fabricacao + 1)
 );
 
 CREATE TABLE cliente (
@@ -65,7 +62,9 @@ CREATE TABLE vendedor (
     salario DECIMAL(10,2),
     percentual_comissao DECIMAL(4,2),
     cod_filial INT NOT NULL,
-    FOREIGN KEY (cod_filial) REFERENCES filial(cod_filial)
+    FOREIGN KEY (cod_filial) REFERENCES filial(cod_filial),
+    CHECK (salario >= 0),
+    CHECK (percentual_comissao >= 0)
 );
 
 CREATE TABLE venda (
@@ -77,7 +76,10 @@ CREATE TABLE venda (
     cpf_cliente CHAR(11) NOT NULL,
     matricula_vendedor INT NOT NULL,
     FOREIGN KEY (cpf_cliente) REFERENCES cliente(cpf),
-    FOREIGN KEY (matricula_vendedor) REFERENCES vendedor(matricula)
+    FOREIGN KEY (matricula_vendedor) REFERENCES vendedor(matricula),
+    CHECK (valor_total >= 0),
+    CHECK (desconto >= 0),
+    CHECK (forma_pagamento IN ('PIX', 'Dinheiro', 'Cartão', 'Boleto', 'Financiamento'))
 );
 
 CREATE TABLE item_venda (
@@ -85,7 +87,8 @@ CREATE TABLE item_venda (
     num_venda INT NOT NULL,
     valor_negociado DECIMAL(12,2) NOT NULL,
     FOREIGN KEY (chassi) REFERENCES veiculo(chassi),
-    FOREIGN KEY (num_venda) REFERENCES venda(num_venda)
+    FOREIGN KEY (num_venda) REFERENCES venda(num_venda),
+    CHECK (valor_negociado > 0)
 );
 
 CREATE TABLE financiamento (
@@ -96,7 +99,11 @@ CREATE TABLE financiamento (
     taxa_juros DECIMAL(5,2),
     valor_entrada DECIMAL(12,2),
     num_venda INT NOT NULL UNIQUE,
-    FOREIGN KEY (num_venda) REFERENCES venda(num_venda)
+    FOREIGN KEY (num_venda) REFERENCES venda(num_venda),
+    CHECK (num_parcelas > 0),
+    CHECK (valor_parcela > 0),
+    CHECK (taxa_juros >= 0),
+    CHECK (valor_entrada >= 0)
 );
 
 CREATE TABLE test_drive (
@@ -107,20 +114,22 @@ CREATE TABLE test_drive (
     cpf_cliente CHAR(11) NOT NULL,
     chassi CHAR(17) NOT NULL,
     FOREIGN KEY (cpf_cliente) REFERENCES cliente(cpf),
-    FOREIGN KEY (chassi) REFERENCES veiculo(chassi)
+    FOREIGN KEY (chassi) REFERENCES veiculo(chassi),
+    CHECK (duracao_min > 0)
 );
 
-INSERT INTO filial (nome, endereco, cidade, telefone) VALUES
-('AutoMax Centro', 'Av. Fernandes Lima, 1500', 'Maceió', '8232150001'),
-('AutoMax Jatiúca', 'Av. Álvaro Otacílio, 3200', 'Maceió', '8232150002');
-
-INSERT INTO marca (nome, pais_origem) VALUES
-('Toyota', 'Japão'), ('Honda', 'Japão');
-
-INSERT INTO modelo (nome, categoria, motorizacao, tipo_combustivel, cod_marca) VALUES
-('Corolla', 'Sedan', '2.0', 'Flex', 1),
-('Hilux', 'Picape', '2.8', 'Diesel', 1),
-('Civic', 'Sedan', '2.0', 'Flex', 2);
+CREATE TABLE usuario (
+    cod_usuario SERIAL PRIMARY KEY,
+    login VARCHAR(30) NOT NULL UNIQUE,
+    senha_hash VARCHAR(60) NOT NULL,
+    perfil VARCHAR(10) NOT NULL,
+    matricula_vendedor INT UNIQUE,
+    ativo BOOLEAN NOT NULL DEFAULT TRUE,
+    criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (matricula_vendedor) REFERENCES vendedor(matricula) ON DELETE CASCADE,
+    CHECK (perfil IN ('admin', 'vendedor')),
+    CHECK ((perfil = 'admin') = (matricula_vendedor IS NULL))
+);
 
 CREATE VIEW vw_estoque_disponivel AS
 SELECT v.chassi, ma.nome AS marca, mo.nome AS modelo, v.cor,
